@@ -1,0 +1,36 @@
+{
+  "firestore": { "rules": "firestore.rules", "indexes": "firestore.indexes.json" },
+  "storage": { "rules": "storage.rules" },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "runtime": "python312",
+      "ignore": ["venv", "__pycache__", ".secret.local", "*.local"]
+    }
+  ],
+  "hosting": {
+    "public": "public",
+    "ignore": ["firebase.json", "**/.*"],
+    "rewrites": [
+      { "source": "/ingest", "function": { "functionId": "api", "region": "us-central1" } },
+      { "source": "/signin", "function": { "functionId": "api", "region": "us-central1" } },
+      { "source": "/health", "function": { "functionId": "api", "region": "us-central1" } },
+      { "source": "/jobs/**", "function": { "functionId": "api", "region": "us-central1" } },
+      { "source": "/deep/**", "function": { "functionId": "api", "region": "us-central1" } },
+      { "source": "/panel", "destination": "/index.html" }
+    ],
+    "headers": [
+      { "source": "**/*.@(html|js)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+    ]
+  },
+  "emulators": {
+    "auth": { "port": 9099 },
+    "functions": { "port": 5001 },
+    "firestore": { "port": 8080 },
+    "storage": { "port": 9199 },
+    "hosting": { "port": 5005 },
+    "ui": { "enabled": true, "port": 4000 },
+    "singleProjectMode": true
+  }
+}

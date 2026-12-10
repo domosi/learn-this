@@ -1,0 +1,7 @@
+functions/venv/
+__pycache__/
+functions/.secret.local
+functions/.env.local
+.firebase/
+*-debug.log
+service-account*.json

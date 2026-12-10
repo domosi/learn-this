@@ -1,0 +1,25 @@
+.DS_Store
+server/
+browser-extension/*.zip
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+shortcut/Learn this.shortcut
+shortcut/Learn clipboard.shortcut
+mac-quick-action/build/
+mac-app/build/
+mac-app/AppIcon.icns
+ios/build/
+ios/LearnThis.xcodeproj/xcuserdata/
+ios/LearnThis.xcodeproj/project.xcworkspace/xcuserdata/
+android/.idea/
+__pycache__/
+ios/Config/Local.xcconfig
+firebase/.firebaserc
+release/
+android/keystore.properties
+*.jks
+*.keystore
+*.p12
+*.p8

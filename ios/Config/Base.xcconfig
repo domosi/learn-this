@@ -1,0 +1,9 @@
+// Signing settings of the iOS app. Do not edit: run ios/setup.sh, which writes
+// Config/Local.xcconfig (not in git) with your own Apple team and identifier.
+//
+// BUNDLE_PREFIX names the app (PREFIX.ios), its two extensions and their shared
+// App Group (group.PREFIX). Apple gives each identifier to one team only, so
+// everyone who builds the app needs a prefix of their own.
+BUNDLE_PREFIX = dev.domosi.learnthis
+DEVELOPMENT_TEAM =
+#include? "Local.xcconfig"

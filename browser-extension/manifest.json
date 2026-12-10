@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Learn this",
+  "version": "0.1.0",
+  "description": "Right-click a word or phrase to save it, with its sentence and source, to your English learning collection.",
+  "permissions": ["contextMenus", "storage", "activeTab", "scripting", "notifications"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js" },
+  "options_ui": { "page": "options.html", "open_in_tab": false },
+  "action": { "default_title": "Learn this - settings" },
+  "icons": { "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "commands": {
+    "learn-selection": {
+      "suggested_key": { "default": "Alt+Shift+L" },
+      "description": "Save the current selection for learning"
+    }
+  }
+}

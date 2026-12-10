@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Learn this for Linux. Needs only Python 3; no pip packages.
+
+  learn-this selection     add the text that is selected right now (no copying needed)
+  learn-this type          ask for a word in a small box and add it
+  learn-this add WORD...   add the given word or phrase
+  learn-this panel         open the panel in the browser
+  learn-this tray          tray icon with these actions in its menu
+  learn-this setup         ask for the server address and token
+
+Bind "learn-this selection" to a keyboard shortcut (install.sh does it on GNOME).
+Settings: ~/.config/learn-this/config.json  {"server": "...", "token": "..."}
+"""
+import datetime, json, os, shutil, subprocess, sys, urllib.error, urllib.request
+
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "learn-this", "config.json")
+
+
+def load_config():
+    try:
+        with open(CONFIG) as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return cfg if cfg.get("server") and cfg.get("token") else None
+
+
+def setup():
+    import getpass
+    old = load_config() or {}
+    server = input(f"Server address [{old.get('server', 'https://PROJECT.web.app')}]: ").strip() or old.get("server", "")
+    token = getpass.getpass("Token (not shown; Enter keeps the current one): ").strip() or old.get("token", "")
+    if not server or not token:
+        sys.exit("Both the server address and the token are needed.")
+    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+    with open(os.open(CONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        json.dump({"server": server.rstrip("/"), "token": token}, f, indent=2)
+    print("Saved", CONFIG)
+
+
+def notify(title, text=""):
+    if shutil.which("notify-send"):
+        subprocess.run(["notify-send", "-a", "Learn this", "-i", "accessories-dictionary", "-t", "2500", title, text], check=False)
+    else:
+        print(title, text)
+
+
+def clean(text):
+    return " ".join((text or "").split())
+
+
+def run_text(cmd):
+    """Output of a helper program, or None when it is missing or fails."""
+    if not shutil.which(cmd[0]):
+        return None
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def selected_text():
+    """The primary selection: whatever is highlighted, without copying. Returns (text, tool_found)."""
+    tools = [["wl-paste", "--primary", "--no-newline"]] if os.environ.get("WAYLAND_DISPLAY") else []
+    tools += [["xclip", "-o", "-selection", "primary"], ["xsel", "--primary", "--output"]]
+    found = False
+    for cmd in tools:
+        out = run_text(cmd)
+        if out is not None:
+            found = True
+            if clean(out):
+                return clean(out), True
+    return "", found
+
+
+def active_app():
+    out = run_text(["xdotool", "getactivewindow", "getwindowclassname"])
+    return "Linux:" + clean(out) if out and clean(out) else "Linux"
+
+
+def ask(note="Word or phrase"):
+    if shutil.which("zenity"):
+        out = run_text(["zenity", "--entry", "--title=Learn this", "--text=" + note])
+    elif shutil.which("kdialog"):
+        out = run_text(["kdialog", "--title", "Learn this", "--inputbox", note])
+    else:
+        notify("Learn this", "Install zenity or kdialog to type a word, or run: learn-this add WORD")
+        return ""
+    return clean(out)
+
+
+def send(text, source):
+    cfg = load_config()
+    if not cfg:
+        notify("Learn this is not set up", "Run: learn-this setup")
+        return False
+    body = {"text": text, "source_app": source, "device": "linux", "lang": "en",
+            "captured_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    req = urllib.request.Request(cfg["server"] + "/ingest", data=json.dumps(body).encode(), method="POST",
+                                 headers={"Authorization": "Bearer " + cfg["token"], "Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(req, timeout=10).close()
+    except urllib.error.HTTPError as e:
+        notify("Not saved", "The server refused the token." if e.code == 401 else f"The server answered {e.code}.")
+        return False
+    except OSError:
+        notify("Not saved", "Couldn't reach " + cfg["server"])
+        return False
+    notify("Saved", text if len(text) <= 120 else text[:119] + "…")
+    return True
+
+
+def add_selection():
+    text, tool = selected_text()
+    if text:
+        return send(text, active_app())
+    if not tool:
+        notify("Learn this", "Install wl-clipboard (Wayland) or xclip (X11) so the selection can be read.")
+    typed = ask("Nothing is selected. Type or paste a word.")
+    return send(typed, "Linux:typed") if typed else False
+
+
+def add_typed():
+    typed = ask()
+    return send(typed, "Linux:typed") if typed else False
+
+
+def open_panel():
+    cfg = load_config()
+    if not cfg:
+        notify("Learn this is not set up", "Run: learn-this setup")
+        return
+    url = cfg["server"] + "/panel"
+    for browser in ("chromium", "chromium-browser", "google-chrome", "brave-browser", "microsoft-edge"):
+        if shutil.which(browser):                      # a narrow app window, like the Mac side panel
+            subprocess.Popen([browser, "--app=" + url, "--window-size=420,1000"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def tray():
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        try:
+            gi.require_version("AyatanaAppIndicator3", "0.1")
+            from gi.repository import AyatanaAppIndicator3 as AppIndicator
+        except (ValueError, ImportError):
+            gi.require_version("AppIndicator3", "0.1")
+            from gi.repository import AppIndicator3 as AppIndicator
+        from gi.repository import Gtk
+    except (ValueError, ImportError):
+        sys.exit("The tray icon needs python3-gi and gir1.2-ayatanaappindicator3-0.1 "
+                 "(on GNOME also the AppIndicator extension). The keyboard shortcut works without it.")
+    me = os.path.abspath(__file__)
+    indicator = AppIndicator.Indicator.new("learn-this", "accessories-dictionary", AppIndicator.IndicatorCategory.APPLICATION_STATUS)
+    indicator.set_status(AppIndicator.IndicatorStatus.ACTIVE)
+    indicator.set_title("Learn this")
+    menu = Gtk.Menu()
+    first = None
+    for label, command in (("Add selected text", "selection"), ("Type a word", "type"), ("Open panel", "panel")):
+        item = Gtk.MenuItem(label=label)
+        item.connect("activate", lambda _w, c=command: subprocess.Popen([sys.executable, me, c]))
+        menu.append(item)
+        first = first or item
+    menu.append(Gtk.SeparatorMenuItem())
+    quit_item = Gtk.MenuItem(label="Quit")
+    quit_item.connect("activate", lambda _w: Gtk.main_quit())
+    menu.append(quit_item)
+    menu.show_all()
+    indicator.set_menu(menu)
+    indicator.set_secondary_activate_target(first)     # middle-click on the icon adds the selection
+    Gtk.main()
+
+
+def main(argv):
+    command = argv[1] if len(argv) > 1 else "help"
+    if command == "selection":
+        add_selection()
+    elif command == "type":
+        add_typed()
+    elif command == "add" and clean(" ".join(argv[2:])):
+        sys.exit(0 if send(clean(" ".join(argv[2:])), "Linux:command") else 1)
+    elif command == "panel":
+        open_panel()
+    elif command == "tray":
+        tray()
+    elif command == "setup":
+        setup()
+    else:
+        print(__doc__.strip())
+
+
+if __name__ == "__main__":
+    main(sys.argv)

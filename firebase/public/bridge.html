@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- No interface: the Mac and iOS apps load this page out of sight and get the words through it.
+     Page -> app:  webkit.messageHandlers.lt.postMessage(JSON text)
+       {type:"ready"}  {type:"state", signedIn, error, offline}  {type:"items", items, archived}
+       {type:"result", id, ok, value | error}
+     App -> page:  LT.call(id, name, args)   name: signIn {token} | signOut | add {…} | archive | restore |
+                                              remove | retry | deep {id} | audioUrl {id, part} -->
+<html><head><meta charset="utf-8"><title>Learn this bridge</title></head>
+<body>
+<script type="module">
+import { start, signIn, signOutNow, actions } from "./app.js";
+
+const post = (m) => {
+  const text = JSON.stringify(m);
+  const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.lt;
+  if (h) h.postMessage(text); else console.log("bridge", text.slice(0, 300));
+};
+const calls = {
+  signIn: (a) => signIn(a.token), signOut: () => signOutNow(), add: (a) => actions.add(a),
+  archive: (a) => actions.archive(a.id), restore: (a) => actions.restore(a.id), remove: (a) => actions.remove(a.id),
+  retry: (a) => actions.retry(a.id), deep: (a) => actions.deep(a.id), audioUrl: (a) => actions.audioUrl(a.id, a.part),
+};
+window.LT = {
+  call(id, name, args) {
+    Promise.resolve().then(() => calls[name](args || {}))
+      .then((value) => post({ type: "result", id, ok: true, value: value == null ? null : value }),
+            (e) => post({ type: "result", id, ok: false, error: String((e && e.message) || e) }));
+  },
+};
+start({
+  onItems: (items, archived) => post({ type: "items", items, archived }),
+  onState: (s) => post({ type: "state", ...s }),
+}).then(() => post({ type: "ready" }), (e) => post({ type: "state", signedIn: false, error: e.message, fatal: true }));
+</script>
+</body></html>

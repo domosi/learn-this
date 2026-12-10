@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Learn this</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f4f4f6; --card:#fff; --text:#1c1c1e; --dim:#6b6b70; --line:#e2e2e6; --accent:#2b6ce0; --new:#e8f0fd; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1c1c1e; --card:#2a2a2d; --text:#f2f2f4; --dim:#a0a0a6; --line:#3a3a3e; --accent:#6ea0ff; --new:#26344f; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); }
+  header { position:sticky; top:0; background:var(--bg); padding:10px 12px 8px; border-bottom:1px solid var(--line); z-index:2; }
+  .top { display:flex; align-items:center; gap:8px; }
+  h1 { font-size:17px; margin:0; flex:1; }
+  button { font:inherit; color:var(--accent); background:none; border:0; padding:4px 6px; cursor:pointer; border-radius:6px; }
+  button:hover { background:var(--line); }
+  input { font:inherit; width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--text); }
+  form { display:flex; gap:6px; margin-top:8px; }
+  main { padding:8px 12px 60px; max-width:1100px; margin:0 auto; display:grid; gap:8px; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); align-items:start; }
+  .card { background:var(--card); border-radius:10px; padding:10px 12px; cursor:pointer; }
+  .card.new { background:var(--new); }
+  .row { display:flex; align-items:baseline; gap:6px; }
+  .word { font-weight:600; font-size:17px; flex:1; overflow-wrap:anywhere; }
+  .tr { color:var(--accent); font-weight:500; }
+  .dim { color:var(--dim); font-size:13px; }
+  .more p { margin:6px 0 0; }
+  .more h3 { font-size:11px; letter-spacing:.04em; text-transform:uppercase; color:var(--dim); margin:10px 0 0; }
+  #bar { position:fixed; left:0; right:0; bottom:0; background:var(--card); border-top:1px solid var(--line); padding:6px 12px; display:flex; gap:10px; align-items:center; font-size:13px; color:var(--dim); }
+  #bar span { flex:1; }
+  .empty { grid-column:1/-1; text-align:center; color:var(--dim); padding:40px 10px; }
+  #setup { max-width:360px; margin:60px auto; padding:0 16px; }
+</style>
+</head>
+<body>
+<div id="setup" hidden>
+  <h1>Learn this</h1>
+  <p class="dim">Enter your token once. This browser then stays signed in.</p>
+  <form id="tokenForm"><input id="token" type="password" placeholder="Token" autocomplete="off"><button>Save</button></form>
+  <p id="setupMsg" class="dim"></p>
+</div>
+<div id="app" hidden>
+  <header>
+    <div class="top">
+      <h1 id="title">Learn this</h1>
+      <button id="archiveBtn" title="Archived words">Archive</button>
+      <button id="signOut" title="Forget this browser's sign-in">Sign out</button>
+    </div>
+    <form id="addForm"><input id="add" placeholder="Add a word or phrase" autocomplete="off"><button>Add</button></form>
+    <form onsubmit="return false"><input id="q" placeholder="Search words" autocomplete="off"></form>
+  </header>
+  <main id="list"></main>
+  <div id="bar"><span id="status"></span><button id="undo" hidden>Undo</button></div>
+</div>
+<script type="module">
+import { start, signIn, signOutNow, actions } from "./app.js";
+
+const $ = (id) => document.getElementById(id);
+let items = [], archived = [], showArchive = false, open = new Set(), known = null, fresh = new Set(), lastArchived = null, player = null;
+
+function askToken(msg) { $("app").hidden = true; $("setup").hidden = false; $("setupMsg").textContent = msg || ""; }
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+function daysLeft(it) {
+  const d = Math.ceil((new Date(it.purge_at) - Date.now()) / 86400000);
+  return d <= 1 ? "Deleted within a day" : "Deleted in " + d + " days";
+}
+
+function card(it) {
+  const c = el("div", "card" + (fresh.has(it.id) ? " new" : ""));
+  const row = el("div", "row");
+  row.append(el("div", "word", it.text));
+  const e = it.enrichment || {};
+  if (showArchive) {
+    row.append(btn("Restore", () => actions.restore(it.id)));
+    row.append(btn("Delete", async () => { if (confirm(`Delete “${it.text}” for good? This can't be undone.`)) await actions.remove(it.id); }));
+  } else {
+    row.append(btn("Play", () => play(it)));
+    row.append(btn("Archive", () => archive(it)));
+  }
+  c.append(row);
+  if (e.translation) { const t = el("div", "tr", e.translation); if (e.part_of_speech) t.append(el("span", "dim", "  " + e.part_of_speech)); c.append(t); }
+  else if (it.enrichment_status === "pending") c.append(el("div", "dim", "Translating…"));
+  else if (it.enrichment_status === "error") c.append(el("div", "dim", "Translation failed, it will be tried again"));
+  if (showArchive) { c.append(el("div", "dim", daysLeft(it))); return c; }
+  if (e.explanation) c.append(el("div", null, e.explanation));
+  if (open.has(it.id)) c.append(details(it));
+  c.onclick = (ev) => { if (ev.target.tagName === "BUTTON" || getSelection().toString()) return; open.has(it.id) ? open.delete(it.id) : open.add(it.id); fresh.delete(it.id); render(); };
+  return c;
+}
+function btn(label, fn) { const b = el("button", null, label); b.onclick = (ev) => { ev.stopPropagation(); Promise.resolve(fn()).catch(showError); }; return b; }
+
+function details(it) {
+  const m = el("div", "more"), d = it.deep, e = it.enrichment || {};
+  const section = (title) => m.append(el("h3", null, title));
+  if (it.context) m.append(el("p", "dim", "“" + it.context + "”"));
+  if (d && d.meaning) { section("Meaning"); m.append(el("p", null, d.meaning)); }
+  const ex = d && d.examples && d.examples.length ? d.examples : (e.examples || []).map((s) => ({ sentence: s }));
+  if (ex.length) { section("Examples"); ex.forEach((x) => { m.append(el("p", null, x.sentence)); if (x.explanation) m.append(el("div", "dim", x.explanation)); if (x.translation) m.append(el("div", "tr", x.translation)); }); }
+  if (d && d.dialogue && d.dialogue.length) { section("Conversation"); d.dialogue.forEach((l) => m.append(el("p", null, l.speaker + ": " + l.text))); }
+  if (d && d.collocations && d.collocations.length) { section("Word partners"); m.append(el("p", null, d.collocations.join("  ·  "))); }
+  if (d && d.similar_words && d.similar_words.length) { section("Similar words"); d.similar_words.forEach((w) => m.append(el("p", null, w.word + ": " + w.difference))); }
+  if (d && d.common_mistakes) { section("Watch out"); m.append(el("p", null, d.common_mistakes)); }
+  if (!d && it.deep_status === "pending") m.append(el("p", "dim", "A longer explanation is being prepared."));
+  return m;
+}
+
+function render() {
+  const q = $("q").value.trim().toLowerCase();
+  const src = showArchive ? archived : items;
+  const shown = src.filter((it) => !q || it.text.toLowerCase().includes(q) || ((it.enrichment || {}).translation || "").toLowerCase().includes(q));
+  const list = $("list");
+  list.replaceChildren(...shown.map(card));
+  if (!shown.length) list.append(el("div", "empty", showArchive ? "The archive is empty." : (q ? "No word matches." : "No words yet. Add one above.")));
+  $("title").textContent = showArchive ? "Archive" : "Learn this";
+  $("archiveBtn").textContent = showArchive ? "Back to words" : (archived.length ? `Archive (${archived.length})` : "Archive");
+  $("addForm").hidden = showArchive;
+  if (!lastArchived) $("status").textContent = showArchive ? "Archived words are deleted after 30 days." : `${items.length} words` + (offline ? " · offline copy" : "");
+}
+let offline = false;
+function showError(e) { $("status").textContent = e.message === "timeout" ? "The recording isn't ready yet." : e.message; }
+
+async function archive(it) {
+  await actions.archive(it.id);
+  lastArchived = it;
+  $("status").textContent = `Archived “${it.text}”`;
+  $("undo").hidden = false;
+  setTimeout(() => { if (lastArchived === it) { lastArchived = null; $("undo").hidden = true; render(); } }, 6000);
+}
+$("undo").onclick = () => { const it = lastArchived; lastArchived = null; $("undo").hidden = true; if (it) actions.restore(it.id).catch(showError); };
+
+async function play(it) {
+  if (player) { player.pause(); player = null; }
+  $("status").textContent = "Loading the recording…";
+  player = new Audio(await actions.audioUrl(it.id, "word"));
+  await player.play();
+  render();
+}
+
+$("addForm").onsubmit = (ev) => {
+  ev.preventDefault();
+  const text = $("add").value.replace(/\s+/g, " ").trim();
+  if (!text) return;
+  actions.add({ text, source_app: "web panel", device: "browser", lang: "en" }).then(() => { $("add").value = ""; }, showError);
+};
+$("q").oninput = render;
+$("archiveBtn").onclick = () => { showArchive = !showArchive; render(); };
+$("signOut").onclick = () => signOutNow();
+$("tokenForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  $("setupMsg").textContent = "Signing in…";
+  try { await signIn($("token").value.trim()); $("token").value = ""; }
+  catch (e) { askToken(e.message === "unauthorized" ? "That token was refused." : e.message); }
+};
+
+start({
+  onItems(active, old) {
+    if (known) active.forEach((it) => { if (!known.has(it.id)) fresh.add(it.id); });
+    known = new Set(active.map((it) => it.id));
+    items = active; archived = old;
+    render();
+  },
+  onState(s) {
+    offline = !!s.offline;
+    if (!s.signedIn) { known = null; return askToken(s.error || ""); }
+    $("setup").hidden = true; $("app").hidden = false;
+    if (s.error) $("status").textContent = s.error; else render();
+  },
+}).catch((e) => askToken(e.message));
+</script>
+</body>
+</html>

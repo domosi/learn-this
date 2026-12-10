@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Learn this</string>
+    <string name="action_label">Learn this</string>
+    <string name="add_title">Add a word</string>
+    <string name="list_title">Words</string>
+    <string name="settings_title">Learn this settings</string>
+</resources>

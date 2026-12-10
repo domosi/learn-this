@@ -1,0 +1,1 @@
+../../mac-app/Sources/Bridge.swift

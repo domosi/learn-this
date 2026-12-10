@@ -1,0 +1,9 @@
+rules_version = '2';
+// Recordings are written by the functions only; the signed-in owner may listen.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /audio/{all=**} {
+      allow read: if request.auth != null && request.auth.uid == 'owner';
+    }
+  }
+}
